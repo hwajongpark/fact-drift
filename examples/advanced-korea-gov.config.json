@@ -6,7 +6,7 @@
       "name": "F-2-7 points threshold (Long-term Resident point system)",
       "url": "https://www.hikorea.go.kr/info/InfoDatail.pt?CAT_SEQ=128",
       "extract": "Find the minimum points required to qualify for the F-2-7 visa. Return only the integer threshold. If basic and bonus thresholds are listed, return both as 'basic: N, bonus: N'.",
-      "doc_slug": "f-2-7-visa-guide",
+      "citation_files": ["content/guides/f-2-7-visa-guide.mdx"],
       "notes": "JS-rendered page; needs the browser escape hatch. If this changes, the F-2-7 guide and the points calculator both need updates."
     },
     {
@@ -14,7 +14,7 @@
       "name": "National health insurance minimum monthly premium",
       "url": "https://www.nhis.or.kr/nhis/policy/wbhada16100m01.do",
       "extract": "Find the current minimum monthly health-insurance premium for foreign subscribers. Return an integer in KRW.",
-      "doc_slug": "health-insurance-guide",
+      "citation_files": ["content/guides/health-insurance-guide.mdx"],
       "notes": "URL and page structure change between policy years; re-confirm the source on ERROR."
     },
     {
@@ -22,7 +22,7 @@
       "name": "D-10 job-seeking visa maximum cumulative stay",
       "url": "https://www.hikorea.go.kr/info/InfoDatail.pt?CAT_SEQ=304",
       "extract": "Find the maximum cumulative stay permitted on the D-10 visa. Return as 'N months' or 'N years'.",
-      "doc_slug": "d-10-visa-guide",
+      "citation_files": ["content/guides/d-10-visa-guide.mdx"],
       "notes": "JS-rendered page; needs the browser escape hatch."
     }
   ]

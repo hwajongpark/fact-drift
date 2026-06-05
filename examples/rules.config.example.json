@@ -6,7 +6,7 @@
       "name": "Python latest stable release",
       "url": "https://en.wikipedia.org/wiki/Python_(programming_language)",
       "extract": "From the infobox, return the latest stable release version of Python (for example 3.14.5). Return only the version string.",
-      "doc_slug": "docs/requirements",
+      "citation_files": ["docs/requirements.md"],
       "notes": "Setup docs pin a minimum Python version; bump them when a new stable lands."
     },
     {
@@ -14,7 +14,7 @@
       "name": "Node.js latest stable release",
       "url": "https://en.wikipedia.org/wiki/Node.js",
       "extract": "From the infobox, return the latest stable release version of Node.js. Return only the version string.",
-      "doc_slug": "docs/install",
+      "citation_files": ["docs/install.md"],
       "notes": "Install guide references the current Node version."
     },
     {
@@ -22,7 +22,7 @@
       "name": "Kubernetes latest stable release",
       "url": "https://en.wikipedia.org/wiki/Kubernetes",
       "extract": "From the infobox, return the latest stable release version of Kubernetes (for example 1.36.1). Return only the version string.",
-      "doc_slug": "docs/deployment",
+      "citation_files": ["docs/deployment.md"],
       "notes": "Deployment guide cites the cluster version we target."
     }
   ]

@@ -11,7 +11,7 @@
     {
       "name": "fact-drift",
       "source": "./",
-      "description": "Checks whether facts you cite from external pages (prices, versions, limits, rules, deadlines) are still current, then updates every file that has gone stale after you approve."
+      "description": "Checks whether facts you cite from external pages (prices, versions, limits, rules, deadlines) are still current, verifies scoped local citations, then updates approved stale matches."
     }
   ]
 }
