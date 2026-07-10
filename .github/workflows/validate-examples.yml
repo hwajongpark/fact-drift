@@ -1,0 +1,14 @@
+name: validate example configs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate example configs
+        run: node validate-config.js examples/rules.config.example.json examples/advanced-korea-gov.config.json
