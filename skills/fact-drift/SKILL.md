@@ -1,13 +1,13 @@
 ---
 name: fact-drift
-description: A Claude Code skill that checks whether facts cited from external pages (prices, versions, limits, rules, deadlines) still match both the upstream source and local content. Reads a JSON config of targets, fetches each source URL via WebFetch subagents, extracts a value with an exact source quote, compares against a committed baseline, verifies the configured citation files, writes a snapshot report plus a machine-readable CI verdict, and updates stale citations only after approval. Supports per-target check cadence (monthly, quarterly, semiannual) and manual-check targets that never fail CI. Invoked by `/fact-drift`, `/fact-drift --ci`, `/fact-drift --update-baseline`, `/fact-drift --apply`, or `/fact-drift --all`. Runs on the Claude Code subscription, no API key. Use when checking cited numbers, thresholds, quotas, prices, versions, or policy dates and fixing stale citations across files.
+description: A Claude Code skill that checks whether facts cited from external pages (prices, versions, limits, rules, deadlines) still match both the upstream source and local content. Reads a JSON config of targets, fetches each source URL via WebFetch subagents, extracts a value with an exact source quote, compares against a committed baseline, verifies the configured citation files, writes a snapshot report plus a machine-readable CI verdict, and updates stale citations only after approval. Supports per-target check cadence (monthly, quarterly, semiannual) and manual-check targets that never fail CI. Invoked by `/fact-drift`, `/fact-drift --ci`, `/fact-drift --update-baseline`, `/fact-drift --apply`, `/fact-drift --all`, or `/fact-drift --target <id>` (flags combine, for example `--update-baseline --target <id>`). Run locally, it uses your existing Claude Code plan with no separate API key; a headless CI run needs an API key or OAuth token and is billed to that account. Use when checking cited numbers, thresholds, quotas, prices, versions, or policy dates and fixing stale citations across files.
 ---
 
 # fact-drift
 
 Verifies that facts cited in your content still match the source page and that your local citation still matches the remembered source value. Catches silent upstream changes and local content drift.
 
-This skill is the cheap path: it uses parallel subagents calling WebFetch on the Claude Code subscription. It does not spawn a browser runner or any API-billed tool. Reserve a real browser for targets that require JavaScript rendering or login.
+This skill is the cheap path: it uses parallel subagents calling WebFetch inside the Claude Code session that runs it. Locally that session runs on your existing Claude Code plan. In CI, Claude Code runs headless with an API key or OAuth token, and usage is billed to that account. The skill does not spawn a browser runner or any separately billed tool. Reserve a real browser for targets that require JavaScript rendering or login.
 
 ## Statuses
 
@@ -34,7 +34,8 @@ This skill is the cheap path: it uses parallel subagents calling WebFetch on the
 
 ## Inputs
 
-- **Config**: `rules.config.json` in your project root. A list of targets, each with `id`, `name`, `url`, `extract` (a natural-language extraction instruction), citation scope, and `notes`. Citation scope should be `citation_files` or `citation_globs`; `doc_slug` is accepted only as a legacy hint. See `examples/rules.config.example.json`. Validate a config with `node validate-config.js rules.config.json`.
+- **Config**: `rules.config.json` in your project root. A list of targets, each with `id`, `name`, `url`, `extract` (a natural-language extraction instruction), citation scope, and `notes`. Citation scope should be `citation_files` or `citation_globs`; `doc_slug` is accepted only as a legacy hint. See `examples/rules.config.example.json` in the plugin root.
+- **Plugin root**: the directory two levels above this `SKILL.md` (it holds `validate-config.js` and `examples/`). In a plugin install this is `${CLAUDE_PLUGIN_ROOT}`. Run the validator from the user's project root by absolute path, for example `node "${CLAUDE_PLUGIN_ROOT}/validate-config.js" rules.config.json`. Never run a bare `node validate-config.js` from the project root: the validator is not in the user's project. A standalone skill install copies only the skill folder, so the validator is available only if the user kept the repo clone; then use that clone's path.
 - **Baselines**: `fact-drift-baseline/{target_id}.json`. The last captured value per target. Created by the first `--update-baseline` run, then committed or restored in CI.
 
 Recommended target shape:
@@ -75,7 +76,7 @@ Baseline shape:
 
 - **Report**: `fact-drift-snapshots/snapshot-YYYY-MM-DD.md`. A status table plus drift detail.
 - **CI verdict** (only in `--ci`): `fact-drift-snapshots/ci-status.json`. A machine-readable summary a CI step can fail on. See the `--ci` mode below for the schema and why it exists.
-- **Updated baselines**: only when `--update-baseline` is passed with readable source quotes, after an approved apply, or the `last_checked_at` refresh on an `OK` result.
+- **Updated baselines**: only when `--update-baseline` is passed with readable source quotes, after an approved apply, or the `last_checked_at` refresh on an `OK` result (the only baseline write `--ci` makes).
 - **Edited content files**: only after you approve an apply step. The skill never writes to your content without confirmation.
 
 ## Modes
@@ -84,11 +85,18 @@ Baseline shape:
 Diff mode. For each due target: fetch, extract, compare to baseline, verify local citations, classify as OK / DRIFT / NEW / ERROR / CONTENT_MISMATCH / MANUAL_CHECK. Not-due cadence targets are SKIPPED. Write the snapshot report. If anything drifted, offer to apply the fixes.
 
 ### `/fact-drift --ci`
-CI mode. Same checks as default, but never apply edits and treat any NEW, DRIFT, ERROR, or CONTENT_MISMATCH as failure. MANUAL_CHECK and SKIPPED never fail CI. Print the failing statuses and the snapshot path, and write `fact-drift-snapshots/ci-status.json`:
+CI mode. Same checks as default, but never apply edits and treat any NEW, DRIFT, ERROR, or CONTENT_MISMATCH as failure.
+
+What `--ci` writes, and nothing else:
+- the snapshot report and `fact-drift-snapshots/ci-status.json`;
+- `fact-drift-baseline/` if it does not exist yet (an empty directory; every target is then `NEW`);
+- the `last_checked_at` field of baselines whose target landed `OK`, which is what cadence reads.
+
+It never edits content files and never changes a baseline's `value`, `quote`, `provenance`, `source_url`, or `captured_at`. CI runners are disposable: the `last_checked_at` refresh only carries over to the next scheduled run if the workflow commits `fact-drift-baseline/` back to the repo (or uploads and restores it as an artifact or cache). Without that, every cadence target is due on every CI run. MANUAL_CHECK and SKIPPED never fail CI. Print the failing statuses and the snapshot path, and write `fact-drift-snapshots/ci-status.json`:
 
 ```json
 {
-  "generated_at": "2026-05-28",
+  "generated_at": "2026-05-28T08:03:12Z",
   "snapshot": "fact-drift-snapshots/snapshot-2026-05-28.md",
   "statuses": {
     "python-latest-stable": "OK",
@@ -98,7 +106,7 @@ CI mode. Same checks as default, but never apply edits and treat any NEW, DRIFT,
 }
 ```
 
-`failing` contains exactly the target ids whose status is NEW, DRIFT, ERROR, or CONTENT_MISMATCH. Why a file and not an exit code: `claude -p` exits 0 whenever the session completes, regardless of what the check found, so a scheduled job cannot ride on the agent's exit code. A plain shell step after the run reads `ci-status.json` and fails the job from data. If the run dies before writing the file, the CI step's `test -f` fails the job, so the check fails closed. Write this file as the LAST step of a `--ci` run, after the snapshot report.
+`generated_at` is the UTC time the file was written, in `YYYY-MM-DDTHH:MM:SSZ` form (`date -u +%Y-%m-%dT%H:%M:%SZ`), so a CI step can prove the file came from this run and not from a stale checkout. `statuses` has one entry for every target in the config (after any `--target` filter), including `SKIPPED` and `MANUAL_CHECK` ones. `failing` contains exactly the target ids whose status is NEW, DRIFT, ERROR, or CONTENT_MISMATCH. Why a file and not an exit code: `claude -p` exits 0 whenever the session completes, regardless of what the check found, so a scheduled job cannot ride on the agent's exit code. A plain shell step after the run reads `ci-status.json` and fails the job from data. If the run dies before writing the file, the CI step's `test -f` fails the job, so the check fails closed. Write this file as the LAST step of a `--ci` run, after the snapshot report.
 
 ### `/fact-drift --apply`
 Diff, then fix. For each DRIFT, find scoped files that still contain the old value, show the planned edits, and after you confirm, update approved matches and refresh the baseline. Never edits without showing the plan first.
@@ -107,7 +115,7 @@ Diff, then fix. For each DRIFT, find scoped files that still contain the old val
 Capture mode. Fetch every target regardless of cadence and write baselines only for `FOUND` results. If an existing baseline differs, show the old value, new value, and exact quote, then ask before replacing it. Never overwrite a baseline with `NOT_FOUND` or `ERROR`.
 
 ### `/fact-drift --target <id>`
-Single-target mode. Same as default, restricted to one id. Ignores cadence for that target.
+Single-target mode. Same as default, restricted to one id. Ignores cadence for that target. Combines with the other flags: `--update-baseline --target <id>` refreshes one baseline, `--ci --target <id>` checks one target in CI mode.
 
 ### `/fact-drift --all`
 Same as default, but ignores cadence: every target is checked, nothing is SKIPPED.
@@ -115,7 +123,7 @@ Same as default, but ignores cadence: every target is checked, nothing is SKIPPE
 ## Execution flow
 
 1. Resolve today's date (`date +%Y-%m-%d`).
-2. Read `rules.config.json`. Filter to `--target <id>` if provided.
+2. Read `rules.config.json`. If the plugin root's `validate-config.js` is available, run it on the config first (by absolute path, see Inputs); on exit 1, stop and show its errors instead of checking. Filter to `--target <id>` if provided; an unknown id is an error.
 3. Confirm `fact-drift-baseline/` exists; create it if not.
 4. Resolve due targets. Unless `--all`, `--update-baseline`, or `--target` is in effect: for each target with a `cadence`, read its baseline's `last_checked_at`; if the cadence interval (monthly 31 days, quarterly 92, semiannual 183) has not elapsed, classify `SKIPPED` and do not fetch it. Targets without a cadence are always due.
 5. Spawn one subagent per due target in parallel (single message, multiple Agent calls, `subagent_type: general-purpose`). Each subagent receives the target's `url` and `extract` instruction, the `listing_url` paragraph if the target has one, plus the subagent rules below.
@@ -169,7 +177,7 @@ Same as default, but ignores cadence: every target is checked, nothing is SKIPPE
 
 Include the "Manual check required" section whenever any target reported `MANUAL_CHECK`, so flagged sources stay visible on every run instead of silently rotting.
 
-9. In `--ci`, write `fact-drift-snapshots/ci-status.json` (schema above) as the final artifact.
+9. In `--ci`, write `fact-drift-snapshots/ci-status.json` (schema above, with a fresh `generated_at` timestamp) as the final artifact.
 10. **Apply** (on `--apply`, or when the user confirms after a default run). For each DRIFT:
    - Search the configured citation scope for files containing the old value. Use `rg -n --fixed-strings`.
    - Show the user every match with file and line context, and the proposed change (`old -> new`).

@@ -58,27 +58,49 @@ Install as a plugin (recommended). In Claude Code:
 Or install as a standalone skill:
 
 ```bash
-git clone https://github.com/hwajongpark/fact-drift
-cp -r fact-drift/skills/fact-drift ~/.claude/skills/fact-drift
-mkdir -p ~/.claude/commands
-cp fact-drift/commands/fact-drift.md ~/.claude/commands/fact-drift.md
+git clone https://github.com/hwajongpark/fact-drift ~/fact-drift
+mkdir -p ~/.claude/skills ~/.claude/commands
+cp -r ~/fact-drift/skills/fact-drift ~/.claude/skills/fact-drift
+cp ~/fact-drift/commands/fact-drift.md ~/.claude/commands/fact-drift.md
 ```
 
-Then point it at your sources and run it:
+The example configs and `validate-config.js` live at the repo root, not inside your project. The shell commands below assume a clone at `~/fact-drift` (the standalone install above already made one; plugin users can make one with the `git clone` line, it is small). Inside a Claude Code session with the plugin installed, the same files sit under the plugin's install directory, which the skill reaches as `${CLAUDE_PLUGIN_ROOT}`, so the skill validates your config for you before each run.
+
+Then, from your project root, point it at your sources and run it:
 
 ```bash
-# Copy the example config from the repo into your project, then add your targets
-cp examples/rules.config.example.json ./rules.config.json
+# Copy the example config into your project, then add your targets
+cp ~/fact-drift/examples/rules.config.example.json ./rules.config.json
 
 # Optional: sanity-check the config before the first run
-node validate-config.js rules.config.json
+node ~/fact-drift/validate-config.js rules.config.json
+```
 
-# Capture a baseline (first run)
+```text
+# In Claude Code: capture a baseline (first run)
 /fact-drift --update-baseline
 
 # Later, check for drift
 /fact-drift
 ```
+
+Flags (they combine, for example `--update-baseline --target node-latest-stable`):
+
+| Flag | What it does |
+| ---- | ------------ |
+| (none) | Check every due target, write a snapshot, offer to apply fixes |
+| `--ci` | Same checks, never edits content, writes `fact-drift-snapshots/ci-status.json` for a CI step to fail on |
+| `--update-baseline` | Capture or refresh baselines from readable source quotes (asks before replacing a different value) |
+| `--apply` | Check, then show scoped edits for each DRIFT and apply the ones you approve |
+| `--all` | Ignore cadence; check every target |
+| `--target <id>` | Restrict the run to one target id, ignoring its cadence |
+
+## First run
+
+1. Run `/fact-drift --update-baseline` once. Every readable target gets a baseline in `fact-drift-baseline/<id>.json`.
+2. Inspect the baselines. Each one carries the value, the exact source quote, and where on the page it was found. If a value or quote looks wrong, fix the target's `extract` instruction and refresh just that one with `/fact-drift --update-baseline --target <id>`.
+3. Commit `fact-drift-baseline/`. The baseline is the memory the next run compares against. A CI runner starts from your repo, so without a committed baseline every target reports `NEW` on every scheduled run and the check never goes green.
+4. Run `/fact-drift`. With baselines in place and your citation files matching, every target should land `OK`.
 
 ## How It Works
 
@@ -113,11 +135,13 @@ Three optional per-target fields:
 - `"manual_check": true`: for sources automated fetch can never read reliably (bot walls that block datacenter IPs, geo blocks, broken TLS, login-only portals). The target still gets attempted, but a failure reports `MANUAL_CHECK` instead of `ERROR`, never fails a scheduled run, and is listed in every report as a standing reminder to verify the source in a browser. Without this, one permanently unreachable page keeps your scheduled check red forever and you stop trusting it.
 - `"listing_url"`: see "A pinned announcement can be quietly superseded" under Design Decisions.
 
-Validate any config with the bundled dependency-free checker:
+Validate any config with the bundled dependency-free checker (path assumes the clone from Quick Start):
 
 ```bash
-node validate-config.js rules.config.json
+node ~/fact-drift/validate-config.js rules.config.json
 ```
+
+It checks required fields and types, rejects unknown keys (so a typo like `cadance` or `manual-check` fails instead of being silently ignored; prefix a key with `$`, like `$comment`, to keep notes), requires ids that are safe as filenames (`^[a-z0-9][a-z0-9._-]*$`, unique even ignoring case), rejects absolute paths and `..` segments in citation paths, and checks that `listing_url` is on the same site as `url`. Exit codes: 0 valid, 1 invalid, 2 usage or file read error.
 
 Want a harder example? [`examples/advanced-korea-gov.config.json`](examples/advanced-korea-gov.config.json) tracks government pages. Some of those need a full browser, so it also shows `manual_check` and `cadence` in action.
 
@@ -137,13 +161,13 @@ Want a harder example? [`examples/advanced-korea-gov.config.json`](examples/adva
 
 **It always shows the plan before it touches anything.** Nothing changes until you have seen exactly what will change. A number like "60" can mean five different things across your files, and you are the one who knows which should actually update. So it searches the configured citation scope, shows you every match first, and lets you drop the ones that should stay.
 
-**It runs free on Claude Code.** It uses the Claude Code plan you already have, so every check costs nothing and anyone with Claude Code can run it. The catch: it reads pages the simple way, so pages that need a full browser (heavy JavaScript, logins) will not work, and it says so plainly. Most pages are fine.
+**It runs on the Claude Code you already have.** Run locally, it uses your existing Claude Code plan, with no separate API key and no extra tool to pay for. A scheduled CI run is different: Claude Code runs headless on the runner with an API key or OAuth token, and that usage is billed to the account behind the key. The catch: it reads pages the simple way, so pages that need a full browser (heavy JavaScript, logins) will not work, and it says so plainly. Most pages are fine.
 
 **The trick is not the check, it is everything around it.** Honestly, underneath this is just "go read a page," something you could do by hand. What makes it useful is the rest: a fixed list so you never forget a number, a saved history so it can spot changes, scoped edits after approval, and a check you can put on a schedule so drift gets caught without you remembering. It turns "remember to check this and fix it where cited" into a single yes.
 
 ## Scheduling
 
-fact-drift is a command, so you schedule it the way you schedule any command: point a timer at it. A weekly GitHub Action that runs the check and fails the job if any target is `NEW`, `DRIFT`, `ERROR`, or `CONTENT_MISMATCH` (`MANUAL_CHECK` and `SKIPPED` never fail it):
+fact-drift is a command, so you schedule it the way you schedule any command: point a timer at it. A weekly GitHub Action that runs the check and fails the job if any target is `NEW`, `DRIFT`, `ERROR`, or `CONTENT_MISMATCH` (`MANUAL_CHECK` and `SKIPPED` never fail it). It needs an `ANTHROPIC_API_KEY` secret (or an OAuth token, per Claude Code's headless docs), and each run is billed to that account:
 
 ```yaml
 # .github/workflows/fact-drift.yml
@@ -152,9 +176,12 @@ on:
   schedule:
     - cron: "0 8 * * 1"   # 08:00 UTC every Monday
   workflow_dispatch: {}
+permissions:
+  contents: write   # only for the optional baseline commit step; use "read" if you drop it
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       # The runner starts with no skills installed, so install fact-drift first.
@@ -164,28 +191,60 @@ jobs:
           mkdir -p ~/.claude/skills ~/.claude/commands
           cp -r /tmp/fact-drift/skills/fact-drift ~/.claude/skills/fact-drift
           cp /tmp/fact-drift/commands/fact-drift.md ~/.claude/commands/fact-drift.md
+      - name: Validate the config
+        run: node /tmp/fact-drift/validate-config.js rules.config.json
+      # Clear any stale verdict and record when this run started, so the check
+      # below can prove ci-status.json was written by this run.
+      - name: Prepare
+        run: |
+          rm -f fact-drift-snapshots/ci-status.json
+          echo "RUN_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       # Requires committed fact-drift-baseline/ files, or a previous step that restores them.
-      # Auth: set an API key or OAuth token per Claude Code's headless/CI docs.
       # The permissions flag is fine here because the runner is disposable.
       - name: Run the check
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: npx @anthropic-ai/claude-code --dangerously-skip-permissions -p "/fact-drift --ci"
+        run: npx -y @anthropic-ai/claude-code --dangerously-skip-permissions --max-turns 60 -p "/fact-drift --ci"
       # `claude -p` exits 0 whenever the session completes, whether or not the check
       # found drift, so the verdict cannot ride on the agent's exit code. Instead,
       # --ci ends by writing a machine-readable status file, and this plain shell
-      # step fails the job from that data. If the run died before writing the file,
-      # `test -f` fails the job too, so the check fails closed.
+      # step fails the job from that data. It does not trust the agent's own
+      # "failing" list: it recomputes it from "statuses", and it fails closed if the
+      # file is missing, stale, or leaves out any configured target.
       - name: Fail on drift
         run: |
-          test -f fact-drift-snapshots/ci-status.json
-          node -e "const s=require('./fact-drift-snapshots/ci-status.json'); if(s.failing.length){console.error('Not OK: '+s.failing.join(', '));process.exit(1)}; console.log('All targets OK')"
+          set -euo pipefail
+          f=fact-drift-snapshots/ci-status.json
+          test -f "$f" || { echo "No $f: the run did not finish" >&2; exit 1; }
+          jq -e --arg t "$RUN_STARTED_AT" '(.generated_at | type) == "string" and .generated_at >= $t' "$f" >/dev/null \
+            || { echo "$f is not from this run (generated_at older than $RUN_STARTED_AT)" >&2; exit 1; }
+          missing=$(jq -r --slurpfile s "$f" '.targets[].id as $id | select(($s[0].statuses // {}) | has($id) | not) | $id' rules.config.json)
+          if [ -n "$missing" ]; then echo "Targets missing from statuses: $missing" >&2; exit 1; fi
+          unknown=$(jq -r '.statuses | to_entries[] | select(.value | IN("OK","DRIFT","NEW","ERROR","CONTENT_MISMATCH","MANUAL_CHECK","SKIPPED") | not) | "\(.key)=\(.value)"' "$f")
+          if [ -n "$unknown" ]; then echo "Unknown statuses: $unknown" >&2; exit 1; fi
+          failing=$(jq -r '.statuses | to_entries[] | select(.value | IN("NEW","DRIFT","ERROR","CONTENT_MISMATCH")) | "\(.key)=\(.value)"' "$f")
+          if [ -n "$failing" ]; then echo "Not OK:"; echo "$failing"; exit 1; fi
+          echo "All targets OK"
+      # Optional: keep cadence state between runs. --ci refreshes last_checked_at on
+      # targets that landed OK, but the runner is thrown away, so without this step
+      # every cadence target is due on every run. Delete this step (and set
+      # permissions to "read") if you prefer that, or upload and restore the
+      # directory as an artifact or cache instead.
+      - name: Commit refreshed baselines
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -d fact-drift-baseline ] || exit 0
+          git add fact-drift-baseline
+          git diff --cached --quiet || { git commit -m "chore: refresh fact-drift last_checked_at"; git push; }
 ```
 
 Three things to know before you rely on it:
 
 - **Schedule the check, approve the fixes.** fact-drift never edits a file without showing you the plan first, so an unattended run detects drift and fails/reports it; you run `--apply` to approve the edits. Fixing a target hands-off is a choice you make per target, not the default.
-- **Keep the baseline available to CI.** If CI starts without `fact-drift-baseline/`, targets are `NEW`, not verified. Commit the baseline directory or restore it before the check.
+- **Keep the baseline available to CI.** If CI starts without `fact-drift-baseline/`, targets are `NEW`, not verified. Commit the baseline directory or restore it before the check (see First run).
+- **Cadence state only persists if CI saves it.** `--ci` never edits your content and never changes a baseline's value, but it does refresh `last_checked_at` on targets that come back `OK`. That refresh is lost with the runner unless the workflow commits `fact-drift-baseline/` back (the optional last step above) or uploads and restores it.
 - **Only pages that load as plain text are good schedule targets.** A page behind heavy JavaScript or a login returns ERROR on the cheap path. For a page that will never fetch cleanly from a runner (bot wall, geo block, broken certificate), mark it `manual_check: true`: it stops failing the schedule but stays in every report as a reminder to re-check it by hand, or run a real browser for it (a separate path).
 
 ## What It Does Not Do
@@ -198,7 +257,7 @@ Three things to know before you rely on it:
 
 ## Contributing
 
-Contributions are welcome. Bug reports (a page it misreads) and useful real-world target configs help most. If you have a config for a public source worth tracking, a pull request adding it alongside [`examples/advanced-korea-gov.config.json`](examples/advanced-korea-gov.config.json) gives the next person a head start. Please run `node validate-config.js` over any config you add; CI runs it over the examples on every push.
+Contributions are welcome. Bug reports (a page it misreads) and useful real-world target configs help most. If you have a config for a public source worth tracking, a pull request adding it alongside [`examples/advanced-korea-gov.config.json`](examples/advanced-korea-gov.config.json) gives the next person a head start. Please run `node validate-config.js` over any config you add, and `node test/validate-config.test.js` if you change the validator (add a fixture under `examples/invalid/` with a `$expect` message for any new rule). CI runs both on every push.
 
 ## License
 

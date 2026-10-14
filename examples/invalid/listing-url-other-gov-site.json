@@ -1,0 +1,6 @@
+{
+  "$expect": "not on the same site",
+  "targets": [
+    { "id": "listing2", "url": "https://www.hikorea.go.kr/info/a", "extract": "Return the quota.", "citation_files": ["docs/a.md"], "listing_url": "https://www.moj.go.kr/board" }
+  ]
+}

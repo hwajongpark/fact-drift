@@ -1,0 +1,6 @@
+{
+  "$expect": "not absolute",
+  "targets": [
+    { "id": "winabs", "url": "https://example.com/releases", "extract": "Return the latest version string.", "citation_files": ["C:\\docs\\install.md"] }
+  ]
+}

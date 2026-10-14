@@ -5,10 +5,51 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+
       - name: Validate example configs
-        run: node validate-config.js examples/rules.config.example.json examples/advanced-korea-gov.config.json
+        run: |
+          shopt -s nullglob
+          files=(examples/*.json)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No examples/*.json found" >&2
+            exit 1
+          fi
+          node validate-config.js "${files[@]}"
+
+      - name: Run validator tests (valid examples pass, negative fixtures fail)
+        run: node test/validate-config.test.js
+
+      - name: Check plugin manifests
+        run: |
+          node -e '
+            const fs = require("fs");
+            const read = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+            const fail = (m) => { console.error("FAIL  " + m); process.exit(1); };
+            const plugin = read(".claude-plugin/plugin.json");
+            for (const k of ["name", "description", "version"]) {
+              if (typeof plugin[k] !== "string" || !plugin[k]) fail(`plugin.json: missing "${k}"`);
+            }
+            if (!/^\d+\.\d+\.\d+/.test(plugin.version)) fail("plugin.json: version is not semver");
+            const market = read(".claude-plugin/marketplace.json");
+            if (typeof market.name !== "string" || !market.name) fail("marketplace.json: missing \"name\"");
+            if (!market.owner || typeof market.owner.name !== "string") fail("marketplace.json: missing \"owner.name\"");
+            if (!Array.isArray(market.plugins) || market.plugins.length === 0) fail("marketplace.json: \"plugins\" must be a non-empty array");
+            for (const p of market.plugins) {
+              if (typeof p.name !== "string" || !p.name) fail("marketplace.json: plugin entry missing \"name\"");
+              if (p.source === undefined) fail(`marketplace.json: plugin "${p.name}" missing "source"`);
+              if (p.name === plugin.name && p.version !== undefined && p.version !== plugin.version) {
+                fail(`marketplace.json: version ${p.version} does not match plugin.json ${plugin.version}`);
+              }
+            }
+            for (const f of fs.readdirSync(".claude-plugin").filter((f) => f.endsWith(".json"))) read(".claude-plugin/" + f);
+            console.log("OK    plugin manifests parse and carry required fields");
+          '

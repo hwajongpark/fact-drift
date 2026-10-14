@@ -1,0 +1,6 @@
+{
+  "$expect": "not absolute",
+  "targets": [
+    { "id": "abs", "url": "https://example.com/releases", "extract": "Return the latest version string.", "citation_files": ["/etc/passwd"] }
+  ]
+}

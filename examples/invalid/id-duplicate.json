@@ -1,0 +1,7 @@
+{
+  "$expect": "duplicate id",
+  "targets": [
+    { "id": "node-latest", "url": "https://example.com/releases", "extract": "Return the latest version string.", "citation_files": ["docs/install.md"] },
+    { "id": "node-latest", "url": "https://example.com/releases", "extract": "Return the latest version string.", "citation_files": ["docs/install.md"] }
+  ]
+}
