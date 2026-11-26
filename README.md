@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/social-preview.png" alt="fact-drift — keep the facts you cite current." width="820">
+  <img src="assets/social-preview.png" alt="fact-drift: keep the facts you cite current." width="820">
 </p>
 
 <p align="center">
@@ -9,7 +9,7 @@
 
 # fact-drift
 
-A Claude Code skill and slash command that catches when a fact you cite has changed at the source, verifies your local citation still matches the baseline, shows you what is now out of date, and fixes scoped files once you approve.
+A Claude Code skill (run it as `/fact-drift`) that catches when a fact you cite has changed at the source, verifies your local citation still matches the baseline, shows you what is now out of date, and fixes scoped files once you approve.
 
 Most page monitors stop at "this page changed." fact-drift reads the actual value, checks the files where you cite it, and updates approved stale citations after you sign off.
 
@@ -48,23 +48,33 @@ Update both to "26.1.0"? [y/n]
 
 ## Quick Start
 
-Install as a plugin (recommended). In Claude Code:
+Install as a plugin (recommended). From your shell:
+
+```bash
+claude plugin marketplace add hwajongpark/fact-drift
+claude plugin install fact-drift@fact-drift
+```
+
+Or inside Claude Code:
 
 ```text
-/plugin marketplace add https://github.com/hwajongpark/fact-drift
+/plugin marketplace add hwajongpark/fact-drift
 /plugin install fact-drift@fact-drift
 ```
 
-Or install as a standalone skill:
+The plugin's skill runs as `/fact-drift`. Its full name is `/fact-drift:fact-drift`; use that if another skill or command already takes `/fact-drift`.
+
+Or install it as a standalone skill:
 
 ```bash
 git clone https://github.com/hwajongpark/fact-drift ~/fact-drift
-mkdir -p ~/.claude/skills ~/.claude/commands
+mkdir -p ~/.claude/skills
 cp -r ~/fact-drift/skills/fact-drift ~/.claude/skills/fact-drift
-cp ~/fact-drift/commands/fact-drift.md ~/.claude/commands/fact-drift.md
 ```
 
-The example configs and `validate-config.js` live at the repo root, not inside your project. The shell commands below assume a clone at `~/fact-drift` (the standalone install above already made one; plugin users can make one with the `git clone` line, it is small). Inside a Claude Code session with the plugin installed, the same files sit under the plugin's install directory, which the skill reaches as `${CLAUDE_PLUGIN_ROOT}`, so the skill validates your config for you before each run.
+Updating from 0.2.0 or earlier as a standalone skill? Delete the old `~/.claude/commands/fact-drift.md`. The skill now takes the flags itself.
+
+The example configs and `validate-config.js` live at the repo root, not inside your project. The shell commands below assume a clone at `~/fact-drift` (the standalone install above already made one; plugin users can make one with the `git clone` line, it is small). With the plugin installed, the same files sit in the plugin's install directory, two levels above the skill's `SKILL.md`, so the skill validates your config before each run.
 
 Then, from your project root, point it at your sources and run it:
 
@@ -129,7 +139,7 @@ One entry per fact. The included [`examples/rules.config.example.json`](examples
 }
 ```
 
-Three optional per-target fields:
+`name` and `notes` are optional labels for your own reports. Three more optional per-target fields:
 
 - `"cadence": "monthly" | "quarterly" | "semiannual"`: how often the target is worth re-checking. Omit it and the target is checked on every run. A not-yet-due target is reported as `SKIPPED` and not fetched; `/fact-drift --all` checks everything regardless. The last check date lives in the target's baseline file, and a target only goes back to sleep when it comes back `OK`, so an unresolved drift keeps re-appearing until you deal with it.
 - `"manual_check": true`: for sources automated fetch can never read reliably (bot walls that block datacenter IPs, geo blocks, broken TLS, login-only portals). The target still gets attempted, but a failure reports `MANUAL_CHECK` instead of `ERROR`, never fails a scheduled run, and is listed in every report as a standing reminder to verify the source in a browser. Without this, one permanently unreachable page keeps your scheduled check red forever and you stop trusting it.
@@ -183,14 +193,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      # The runner starts with no skills installed, so install fact-drift first.
-      - name: Install the fact-drift skill and command
-        run: |
-          git clone --depth 1 https://github.com/hwajongpark/fact-drift /tmp/fact-drift
-          mkdir -p ~/.claude/skills ~/.claude/commands
-          cp -r /tmp/fact-drift/skills/fact-drift ~/.claude/skills/fact-drift
-          cp /tmp/fact-drift/commands/fact-drift.md ~/.claude/commands/fact-drift.md
+      - uses: actions/checkout@v7
+      # Claude Code needs Node.js 22 or newer.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The runner starts with no plugins installed. Clone fact-drift and load it
+      # with --plugin-dir below.
+      - name: Get fact-drift
+        run: git clone --depth 1 https://github.com/hwajongpark/fact-drift /tmp/fact-drift
       - name: Validate the config
         run: node /tmp/fact-drift/validate-config.js rules.config.json
       # Clear any stale verdict and record when this run started, so the check
@@ -201,10 +212,18 @@ jobs:
           echo "RUN_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       # Requires committed fact-drift-baseline/ files, or a previous step that restores them.
       # The permissions flag is fine here because the runner is disposable.
+      # To cap spend per run, add --max-budget-usd with an amount you choose.
       - name: Run the check
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: npx -y @anthropic-ai/claude-code --dangerously-skip-permissions --max-turns 60 -p "/fact-drift --ci"
+          # Or authenticate with an OAuth token from `claude setup-token` instead:
+          # CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: >-
+          npx -y @anthropic-ai/claude-code
+          --plugin-dir /tmp/fact-drift
+          --dangerously-skip-permissions
+          --max-turns 60
+          -p "/fact-drift:fact-drift --ci"
       # `claude -p` exits 0 whenever the session completes, whether or not the check
       # found drift, so the verdict cannot ride on the agent's exit code. Instead,
       # --ci ends by writing a machine-readable status file, and this plain shell
@@ -240,7 +259,7 @@ jobs:
           git diff --cached --quiet || { git commit -m "chore: refresh fact-drift last_checked_at"; git push; }
 ```
 
-Three things to know before you rely on it:
+Four things to know before you rely on it:
 
 - **Schedule the check, approve the fixes.** fact-drift never edits a file without showing you the plan first, so an unattended run detects drift and fails/reports it; you run `--apply` to approve the edits. Fixing a target hands-off is a choice you make per target, not the default.
 - **Keep the baseline available to CI.** If CI starts without `fact-drift-baseline/`, targets are `NEW`, not verified. Commit the baseline directory or restore it before the check (see First run).
@@ -257,7 +276,7 @@ Three things to know before you rely on it:
 
 ## Contributing
 
-Contributions are welcome. Bug reports (a page it misreads) and useful real-world target configs help most. If you have a config for a public source worth tracking, a pull request adding it alongside [`examples/advanced-korea-gov.config.json`](examples/advanced-korea-gov.config.json) gives the next person a head start. Please run `node validate-config.js` over any config you add, and `node test/validate-config.test.js` if you change the validator (add a fixture under `examples/invalid/` with a `$expect` message for any new rule). CI runs both on every push.
+Contributions are welcome. Bug reports (a page it misreads) and useful real-world target configs help most. If you have a config for a public source worth tracking, a pull request adding it alongside [`examples/advanced-korea-gov.config.json`](examples/advanced-korea-gov.config.json) gives the next person a head start. Please run `node validate-config.js` over any config you add, and `node test/validate-config.test.js` if you change the validator (add a fixture under `examples/invalid/` with a `$expect` message for any new rule). If you change the skill or the manifests, also run `claude plugin validate .`. CI runs all three on every push and pull request.
 
 ## License
 

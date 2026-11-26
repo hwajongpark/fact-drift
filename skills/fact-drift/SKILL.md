@@ -1,11 +1,14 @@
 ---
 name: fact-drift
-description: A Claude Code skill that checks whether facts cited from external pages (prices, versions, limits, rules, deadlines) still match both the upstream source and local content. Reads a JSON config of targets, fetches each source URL via WebFetch subagents, extracts a value with an exact source quote, compares against a committed baseline, verifies the configured citation files, writes a snapshot report plus a machine-readable CI verdict, and updates stale citations only after approval. Supports per-target check cadence (monthly, quarterly, semiannual) and manual-check targets that never fail CI. Invoked by `/fact-drift`, `/fact-drift --ci`, `/fact-drift --update-baseline`, `/fact-drift --apply`, `/fact-drift --all`, or `/fact-drift --target <id>` (flags combine, for example `--update-baseline --target <id>`). Run locally, it uses your existing Claude Code plan with no separate API key; a headless CI run needs an API key or OAuth token and is billed to that account. Use when checking cited numbers, thresholds, quotas, prices, versions, or policy dates and fixing stale citations across files.
+description: Checks that facts your docs cite from other websites (prices, versions, limits, quotas, fees, deadlines, policy rules) still match the source page and your own files, then fixes stale citations after you approve. Use when the user wants to check whether cited numbers or versions are out of date, watch a source page for a changed value, capture or refresh fact baselines from a rules.config.json, run a scheduled fact-freshness check in CI, or update an outdated value across their docs. Fetches each source with WebFetch subagents, quotes the exact source text, compares it to a committed baseline in fact-drift-baseline/, checks the configured citation files, and writes a snapshot report (plus a machine-readable verdict with --ci). Shows every planned edit and waits for approval before changing content.
+argument-hint: "[--ci] [--update-baseline] [--apply] [--all] [--target <id>]"
 ---
 
 # fact-drift
 
 Verifies that facts cited in your content still match the source page and that your local citation still matches the remembered source value. Catches silent upstream changes and local content drift.
+
+Flags for this run: `$ARGUMENTS` (empty means the default mode, unless the user's request asks for another one). They combine, for example `--update-baseline --target <id>`; see Modes.
 
 This skill is the cheap path: it uses parallel subagents calling WebFetch inside the Claude Code session that runs it. Locally that session runs on your existing Claude Code plan. In CI, Claude Code runs headless with an API key or OAuth token, and usage is billed to that account. The skill does not spawn a browser runner or any separately billed tool. Reserve a real browser for targets that require JavaScript rendering or login.
 
@@ -35,7 +38,7 @@ This skill is the cheap path: it uses parallel subagents calling WebFetch inside
 ## Inputs
 
 - **Config**: `rules.config.json` in your project root. A list of targets, each with `id`, `name`, `url`, `extract` (a natural-language extraction instruction), citation scope, and `notes`. Citation scope should be `citation_files` or `citation_globs`; `doc_slug` is accepted only as a legacy hint. See `examples/rules.config.example.json` in the plugin root.
-- **Plugin root**: the directory two levels above this `SKILL.md` (it holds `validate-config.js` and `examples/`). In a plugin install this is `${CLAUDE_PLUGIN_ROOT}`. Run the validator from the user's project root by absolute path, for example `node "${CLAUDE_PLUGIN_ROOT}/validate-config.js" rules.config.json`. Never run a bare `node validate-config.js` from the project root: the validator is not in the user's project. A standalone skill install copies only the skill folder, so the validator is available only if the user kept the repo clone; then use that clone's path.
+- **Plugin root**: `${CLAUDE_SKILL_DIR}/../..`, the directory two levels above this `SKILL.md`. It holds `validate-config.js` and `examples/`; in a plugin install it is the same directory as `${CLAUDE_PLUGIN_ROOT}`. Run the validator from the user's project root by that absolute path, for example `node "${CLAUDE_SKILL_DIR}/../../validate-config.js" rules.config.json`. Do not run a bare `node validate-config.js` from the project root: the validator is not in the user's project. A standalone install that copied only the skill folder into `~/.claude/skills/` has no validator next to it; then use the repo clone's path if the user kept one, or skip validation.
 - **Baselines**: `fact-drift-baseline/{target_id}.json`. The last captured value per target. Created by the first `--update-baseline` run, then committed or restored in CI.
 
 Recommended target shape:
