@@ -11,9 +11,13 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
 
       - name: Validate example configs
         run: |
@@ -51,5 +55,15 @@ jobs:
               }
             }
             for (const f of fs.readdirSync(".claude-plugin").filter((f) => f.endsWith(".json"))) read(".claude-plugin/" + f);
-            console.log("OK    plugin manifests parse and carry required fields");
+            // The Agent Skills spec caps a skill description at 1024 characters.
+            const skill = fs.readFileSync("skills/fact-drift/SKILL.md", "utf8");
+            const fm = /^---\n([\s\S]*?)\n---\n/.exec(skill);
+            if (!fm) fail("SKILL.md: no frontmatter");
+            const desc = /^description: (.*)$/m.exec(fm[1]);
+            if (!desc || !desc[1].trim()) fail("SKILL.md: missing description");
+            if (desc[1].length > 1024) fail(`SKILL.md: description is ${desc[1].length} characters (limit 1024)`);
+            console.log("OK    plugin manifests parse and carry required fields; skill description fits");
           '
+
+      - name: Validate the plugin with Claude Code
+        run: npx -y @anthropic-ai/claude-code plugin validate .
