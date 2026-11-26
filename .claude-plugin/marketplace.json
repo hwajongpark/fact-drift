@@ -11,7 +11,7 @@
     {
       "name": "fact-drift",
       "source": "./",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "description": "Checks whether facts you cite from external pages (prices, versions, limits, rules, deadlines) are still current, verifies scoped local citations, then updates approved stale matches."
     }
   ]

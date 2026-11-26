@@ -1,7 +1,7 @@
 {
   "name": "fact-drift",
   "description": "Checks whether facts you cite from external pages (prices, versions, limits, rules, deadlines) are still current, verifies scoped local citations, then updates approved stale matches. Run locally, it uses your existing Claude Code plan; a CI run needs an API key or OAuth token and is billed to that account.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": {
     "name": "Howard Park",
     "url": "https://github.com/hwajongpark"

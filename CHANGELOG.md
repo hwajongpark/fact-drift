@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+- The plugin now ships one skill instead of a skill and a command with the same name. Both loaded as `fact-drift:fact-drift`, so the command file was a duplicate. The skill takes the flags itself (`argument-hint` moved into its frontmatter) and runs as `/fact-drift`, or `/fact-drift:fact-drift` when another command takes that name. Standalone installs copy only `skills/fact-drift/`; delete an old `~/.claude/commands/fact-drift.md`.
+- Skill description rewritten to lead with when to use it, and cut from 1,103 to 809 characters. The Agent Skills spec caps descriptions at 1,024 characters.
+- The skill finds `validate-config.js` through `${CLAUDE_SKILL_DIR}`, which Claude Code fills in for every install, instead of `${CLAUDE_PLUGIN_ROOT}`, which it fills in only for plugins.
+- README GitHub Action: `actions/checkout@v7`, `actions/setup-node@v7` with Node.js 24 (Claude Code needs 22 or newer), loads fact-drift with `--plugin-dir`, and shows the OAuth token option and `--max-budget-usd`.
+- README install steps: the shell form (`claude plugin marketplace add hwajongpark/fact-drift`) and the `owner/repo` shorthand.
+- `examples/advanced-korea-gov.config.json`: the health-insurance target pointed at a National Health Insurance Service page that now returns 404. It now reads the employee contribution rate from the service's English page, checked quarterly.
+- CI: `actions/checkout@v7`, Node.js 24, `claude plugin validate .`, and a check that the skill description fits the 1,024-character limit.
+
 ## 0.2.0
 
 - `validate-config.js`: ids must match `^[a-z0-9][a-z0-9._-]*$` and be unique ignoring case; citation paths and `doc_slug` reject absolute paths and `..` segments; unknown top-level and target keys are errors (keys starting with `$`, like `$comment`, are allowed); `doc_slug` is type-checked; a UTF-8 BOM is stripped before parsing; `listing_url` must be on the same site as `url`. Exit codes are now 0 valid, 1 invalid, 2 usage or file read error.
